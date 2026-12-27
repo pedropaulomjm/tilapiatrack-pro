@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Send, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
+import { findAsset, parseNavigation, type Command } from "@shared/commands";
+import type { Quote } from "../../../../server/marketData";
+import type { Platform } from "@/lib/platform";
 import { trpc } from "@/lib/trpc";
+import { inputClass, num, price, stamp } from "./ui";
 
-type ChatMessage = { role: "user" | "assistant"; content: string; model?: string; tools?: string[]; failed?: boolean };
+type ChatMessage = { role: "user" | "assistant"; content: string; model?: string; tools?: string[]; failed?: boolean; local?: boolean };
+
+const AI_HELLO = "FABLE 5 online. Pergunte por texto ou pelo microfone sobre mercados, balanços, carteiras de clientes ou operações de M&A.";
+const COMMANDS_HELLO = "Comandos por voz ou texto: \"abrir Petrobras\", \"comparar Vale\", \"mostrar juros\", \"cotação do dólar\".";
 
 /** `focus` descreve o que está na tela, para perguntas como "e essa empresa?". */
-export function AssistantPanel({ focus }: { focus: string }) {
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      role: "assistant",
-      content:
-        "FABLE 5 online. Pergunte por texto ou pelo microfone sobre mercados, balanços, carteiras de clientes ou operações de M&A.",
-    },
-  ]);
+export function AssistantPanel({ focus, quotes, onCommand, platform }: { focus: string; quotes: Quote[]; onCommand: (c: Command) => void; platform?: Platform }) {
+  // Sem servidor próprio, a IA depende de chave configurada no site e do código de acesso de quem usa
+  const [available, setAvailable] = useState(!platform);
+  const [code, setCode] = useState(platform?.getCode() ?? "");
+  const [codeText, setCodeText] = useState("");
+  useEffect(() => void platform?.aiAvailable().then(setAvailable, () => setAvailable(false)), [platform]);
+  const ai = available && (!platform || !!code);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [voiceOutput, setVoiceOutput] = useState(true);
   const [isListening, setIsListening] = useState(false);
@@ -24,7 +31,7 @@ export function AssistantPanel({ focus }: { focus: string }) {
   const transcribeMutation = trpc.terminal.transcribe.useMutation();
 
   useEffect(() => {
-    if (chatMessages.length > 1) chatEndRef.current?.scrollIntoView({ block: "nearest" });
+    if (chatMessages.length) chatEndRef.current?.scrollIntoView({ block: "nearest" });
   }, [chatMessages, askMutation.isPending]);
 
   const speak = useCallback(
@@ -48,12 +55,20 @@ export function AssistantPanel({ focus }: { focus: string }) {
       setChatMessages(nextMessages);
       setChatInput("");
 
+      const command = parseNavigation(content, quotes);
+      if (command || !ai) {
+        const reply = command ? "Pronto, está na tela." : localAnswer(content, quotes);
+        if (command) onCommand(command);
+        setChatMessages(prev => [...prev.slice(0, -1), { role: "user", content, local: true }, { role: "assistant", content: reply, local: true }]);
+        speak(reply);
+        return;
+      }
+
       try {
         const result = await askMutation.mutateAsync({
           // Mantém apenas os últimos turnos para limitar o payload
           messages: nextMessages
-            .slice(1)
-            .filter(m => !m.failed)
+            .filter(m => !m.failed && !m.local)
             .slice(-20)
             .map(({ role, content }) => ({ role, content })),
           focus,
@@ -68,7 +83,7 @@ export function AssistantPanel({ focus }: { focus: string }) {
         ]);
       }
     },
-    [askMutation, chatMessages, speak, focus]
+    [askMutation, chatMessages, speak, focus, quotes, onCommand, ai]
   );
 
   // ===== Entrada por voz =====
@@ -116,6 +131,11 @@ export function AssistantPanel({ focus }: { focus: string }) {
       return;
     }
 
+    if (platform) {
+      toast.error("Este navegador não reconhece voz. Use Chrome, Edge ou Safari.");
+      return;
+    }
+
     // Fallback: gravar com MediaRecorder e transcrever no servidor (Whisper)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -157,12 +177,12 @@ export function AssistantPanel({ focus }: { focus: string }) {
     } catch {
       toast.error("Microfone indisponível ou permissão negada.");
     }
-  }, [isListening, sendMessage, stopListening, transcribeMutation]);
+  }, [isListening, sendMessage, stopListening, transcribeMutation, platform]);
 
   return (
-    <section className="flex h-[70vh] min-w-0 flex-col border border-amber-600/40 bg-neutral-950 2xl:sticky 2xl:top-2 2xl:h-[calc(100vh-7rem)]">
+    <section className="flex h-[380px] min-w-0 flex-col border border-amber-600/40 bg-neutral-950 2xl:sticky 2xl:top-2 2xl:h-[calc(100vh-8.5rem)]">
       <header className="flex items-center justify-between border-b border-neutral-800 px-3 py-1.5">
-        <h2 className="text-xs font-bold text-amber-500">FABLE 5</h2>
+        <h2 className="text-xs font-bold text-amber-500">{ai ? "FABLE 5" : "COMANDOS DE VOZ"}</h2>
             <button
               onClick={() => {
                 if (voiceOutput) window.speechSynthesis?.cancel();
@@ -175,7 +195,16 @@ export function AssistantPanel({ focus }: { focus: string }) {
               VOZ {voiceOutput ? "ON" : "OFF"}
             </button>
       </header>
+          {platform && available && !code && (
+            <form className="flex gap-2 border-b border-neutral-800 p-2" onSubmit={e => { e.preventDefault(); platform.setCode(codeText.trim()); setCode(codeText.trim()); setCodeText(""); }}>
+              <input type="password" aria-label="Código de acesso da IA" placeholder="Código de acesso para ativar o Fable 5" className={inputClass} value={codeText} onChange={e => setCodeText(e.target.value)} />
+              <button className="text-xs text-amber-400">Ativar</button>
+            </form>
+          )}
+          {platform && !available && <p className="border-b border-neutral-800 px-3 py-2 text-[11px] text-neutral-500">Comandos fixos. O Fable 5 (IA) não está ativado neste site.</p>}
+          {platform && ai && <button className="border-b border-neutral-800 px-3 py-1 text-left text-[11px] text-neutral-500 hover:text-amber-400" onClick={() => { platform.setCode(""); setCode(""); }}>Sair do Fable 5 neste navegador</button>}
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+            <p className="text-xs leading-relaxed text-neutral-400">{ai ? AI_HELLO : COMMANDS_HELLO}</p>
             {chatMessages.map((message, index) => (
               <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div
@@ -186,7 +215,7 @@ export function AssistantPanel({ focus }: { focus: string }) {
                   }`}
                 >
                   {message.role === "assistant" && (
-                    <span className="mr-1 font-bold text-amber-500">FABLE5&gt;</span>
+                    <span className="mr-1 font-bold text-amber-500">{message.local ? "TERMINAL" : "FABLE5"}&gt;</span>
                   )}
                   {message.content}
                   {message.model && (
@@ -224,7 +253,7 @@ export function AssistantPanel({ focus }: { focus: string }) {
                   ? "border-red-500 bg-red-950 text-red-400 animate-pulse"
                   : "border-neutral-700 text-neutral-400 hover:border-amber-500 hover:text-amber-400"
               }`}
-              title={isListening ? "Parar gravação" : "Falar com o Fable 5"}
+              title={isListening ? "Parar gravação" : "Falar"}
             >
               {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             </button>
@@ -236,7 +265,7 @@ export function AssistantPanel({ focus }: { focus: string }) {
                   ? "Ouvindo..."
                   : transcribeMutation.isPending
                     ? "Transcrevendo áudio..."
-                    : "Pergunte sobre mercado, empresas, carteiras ou operações"
+                    : ai ? "Pergunte sobre mercado, empresas, carteiras ou operações" : "Abrir Petrobras, cotação do dólar..."
               }
               className="h-9 flex-1 rounded border border-neutral-700 bg-black px-3 text-xs text-neutral-100 placeholder:text-neutral-600 focus:border-amber-500 focus:outline-none"
             />
@@ -251,4 +280,11 @@ export function AssistantPanel({ focus }: { focus: string }) {
           </form>
     </section>
   );
+}
+
+function localAnswer(text: string, quotes: Quote[]): string {
+  const q = findAsset(text, quotes);
+  if (!q) return 'Não reconheci o comando. Tente "abrir Petrobras", "mostrar juros" ou "cotação da Vale".';
+  const move = q.changePct === null ? "" : q.changePct === 0 ? ", estável" : `, ${q.changePct > 0 ? "alta" : "queda"} de ${num(Math.abs(q.changePct))}%`;
+  return `${q.name}: ${price(q.price)} ${q.currency === "USX" ? "centavos de dólar" : q.currency}${move}. Último negócio: ${stamp(q.asOf)}.`;
 }

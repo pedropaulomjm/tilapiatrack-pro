@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { dcf, dcfSensitivity, mergerModel } from "../shared/finance";
+import { anthropic, AUTH_ERROR, hasAnthropic, MISSING_KEY } from "./anthropic";
 import { ENV } from "./_core/env";
 import { invokeLLM, type Message as ForgeMessage } from "./_core/llm";
 import { companyFilings, companyReport, filingsFeed } from "./market/company";
@@ -35,9 +36,6 @@ Dados:
 Resposta:
 - Responda no idioma do usuário (português do Brasil por padrão).
 - As respostas são lidas em voz alta: frases corridas, sem tabelas nem markdown. Comece pela conclusão. De uma a quatro frases para perguntas simples; mais só quando a análise pedir.`;
-
-let client: Anthropic | null = null;
-const anthropic = () => (client ??= new Anthropic({ apiKey: ENV.anthropicApiKey }));
 
 const json = (value: unknown) => JSON.stringify(value);
 const symbolSchema = z.string().max(20).describe("Ticker: PETR4, AAPL, MOWI.OL, ^BVSP, USDBRL=X, ZC=F");
@@ -98,7 +96,9 @@ function buildTools(userId: number) {
       inputSchema: z.object({ cliente_id: z.number().int() }),
       run: async ({ cliente_id }) => {
         const c = await getClient(userId, cliente_id);
-        return json({ cliente: c.name, perfil: c.riskProfile, ...(await analyzePortfolio(c, await listPositions(userId, cliente_id))) });
+        const { risk, ...report } = await analyzePortfolio(c, await listPositions(userId, cliente_id));
+        const { curve: _curve, ...stats } = risk ?? { curve: null };
+        return json({ cliente: c.name, perfil: c.riskProfile, ...report, risk: risk && stats });
       },
     }),
     betaZodTool({
@@ -183,14 +183,14 @@ export async function askFable(turns: ChatTurn[], userId: number, focus?: string
   const start = turns.findIndex(t => t.role === "user");
   const context = `${await getMarketContextText()}${focus ? `\n\nNa tela do usuário: ${focus}` : ""}`;
   const recent = turns.slice(start);
-  if (!ENV.anthropicApiKey) {
-    if (!ENV.forgeApiKey) throw new Error("Configure ANTHROPIC_API_KEY no servidor para ativar o Fable 5");
+  if (!hasAnthropic()) {
+    if (!ENV.forgeApiKey) throw new Error(MISSING_KEY);
     return askViaForge(recent, context);
   }
   try {
     return await askViaAnthropic(recent, context, userId);
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) throw new Error("ANTHROPIC_API_KEY inválida");
+    if (error instanceof Anthropic.AuthenticationError) throw new Error(AUTH_ERROR);
     if (error instanceof Anthropic.RateLimitError) throw new Error("Limite de uso da API atingido. Tente em instantes.");
     if (error instanceof Anthropic.APIError) {
       console.error(`[Fable] API ${error.status}: ${error.message}`);

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { dcf, dcfSensitivity, median, mergerModel } from "@shared/finance";
 import { trpc } from "@/lib/trpc";
 import { Filings } from "./Filings";
-import { buttonClass, compact, day, Field, inputClass, Message, Notes, num, NumberField, Panel, pct, price, signed, Stat, Tabs, times, tone } from "./ui";
+import { buttonClass, compact, day, Field, inputClass, Message, Notes, num, NumberField, Panel, pct, price, signed, Stat, Tabs, times, tone, usePrivacy } from "./ui";
 
 const STAGES = { prospeccao: "Prospecção", mandato: "Mandato", marketing: "Marketing", loi: "LOI", diligencia: "Diligência", spa: "SPA", fechado: "Fechado", perdido: "Perdido" } as const;
 type Stage = keyof typeof STAGES;
@@ -47,6 +47,7 @@ function Radar({ onSelect }: { onSelect: (s: string) => void }) {
 }
 
 function Pipeline() {
+  const { hide } = usePrivacy();
   const utils = trpc.useUtils();
   const deals = trpc.terminal.deals.list.useQuery(undefined, { retry: false });
   const refresh = () => void utils.terminal.deals.list.invalidate();
@@ -91,10 +92,10 @@ function Pipeline() {
           <table className="w-full text-xs tabular-nums">
             <thead className="text-left text-neutral-500"><tr>{["Operação", "Alvo", "Lado", "EV", "Honorário", "Etapa", "Chance", ""].map(h => <th key={h} className="px-3 py-1.5 font-normal">{h}</th>)}</tr></thead>
             <tbody>
-              {deals.data.map(d => (
+              {deals.data.map((d, i) => (
                 <tr key={d.id} className="border-t border-neutral-900">
-                  <td className="px-3 py-1.5 font-bold">{d.name}</td>
-                  <td className="px-3">{d.target}</td>
+                  <td className="px-3 py-1.5 font-bold">{hide(d.name, `Operação ${i + 1}`)}</td>
+                  <td className="px-3">{hide(d.target, "Confidencial")}</td>
                   <td className="px-3">{d.side === "venda" ? "Venda" : "Compra"}</td>
                   <td className="whitespace-nowrap px-3">{d.enterpriseValue === null ? "—" : `${d.currency} ${compact(Number(d.enterpriseValue))}`}</td>
                   <td className="px-3">{d.feePct === null ? "—" : `${num(Number(d.feePct), 2)}%`}</td>

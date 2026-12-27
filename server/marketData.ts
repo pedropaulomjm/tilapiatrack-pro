@@ -1,5 +1,5 @@
 import { getSourceStatuses, type SourceStatus } from "./market/http";
-import { getMacro, type MacroPoint } from "./market/macro";
+import { marketContextText } from "./market/context";
 import { UNIVERSE } from "./market/universe";
 import { fetchQuotes, type Quote } from "./market/yahoo";
 import { cvmFilings } from "./market/cvm";
@@ -45,17 +45,8 @@ export async function getMarketSnapshot(): Promise<MarketSnapshot> {
   return { quotes: UNIVERSE.flatMap(d => quotes.get(d.symbol) ?? []), sources: getSourceStatuses(), fetchedAt };
 }
 
-/** Resumo em texto para o assistente, sempre com o horário de cada dado. */
 export async function getMarketContextText(): Promise<string> {
-  const { quotes: list } = await getMarketSnapshot();
-  const macro: MacroPoint[] = await getMacro().catch(() => []);
-  const q = list.map(
-    x =>
-      `${x.symbol} (${x.name}): ${x.price} ${x.currency}${x.changePct === null ? "" : ` ${x.changePct >= 0 ? "+" : ""}${x.changePct.toFixed(2)}%`}` +
-      ` [${new Date(x.asOf).toISOString().slice(0, 16)}Z${x.marketOpen ? "" : ", mercado fechado"}]`
-  );
-  const m = macro.map(x => `${x.label}: ${x.value} ${x.unit} (${x.date}, ${x.source})`);
-  return `Agora: ${new Date().toISOString()}\nCotações (Yahoo Finance):\n${q.join("\n") || "indisponíveis"}\n\nMacro:\n${m.join("\n") || "indisponível"}`;
+  return marketContextText((await getMarketSnapshot()).quotes);
 }
 
 export function startMarketFeed(): void {

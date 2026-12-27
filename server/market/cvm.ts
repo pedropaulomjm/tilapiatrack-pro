@@ -231,7 +231,7 @@ const TICKER_FIXES: Record<string, string> = {
 };
 
 /** Ticker B3 -> CNPJ, a partir dos formulários cadastrais (só papéis ainda negociados). */
-function loadTickers(): Promise<Map<string, string>> {
+export function loadTickers(): Promise<Map<string, string>> {
   return cached("cvm:tickers", DAY, () =>
     track(SOURCE, async () => {
       const y = new Date().getUTCFullYear();

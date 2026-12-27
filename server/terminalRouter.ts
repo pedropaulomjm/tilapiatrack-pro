@@ -1,14 +1,15 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { priceStats } from "../shared/finance";
 import { protectedProcedure, router } from "./_core/trpc";
 import { transcribeAudio } from "./_core/voiceTranscription";
 import { askFable } from "./fable";
 import { companyFilings, companyReport, filingsFeed } from "./market/company";
 import { mapLimit, NotFoundError } from "./market/http";
-import { getMacro } from "./market/macro";
+import { getMacro, getRates } from "./market/macro";
 import { analyzePortfolio } from "./market/portfolio";
 import { normalizeSymbol } from "./market/universe";
-import { fetchHistory, fetchQuote, fxRate, searchSymbols } from "./market/yahoo";
+import { fetchAdjustedYear, fetchHistory, fetchQuote, fetchNews, fxRate, searchSymbols } from "./market/yahoo";
 import { getMarketSnapshot } from "./marketData";
 import * as wealth from "./wealthDb";
 
@@ -46,6 +47,12 @@ const positionInput = z
 export const terminalRouter = router({
   snapshot: protectedProcedure.query(() => getMarketSnapshot()),
   macro: protectedProcedure.query(() => external(getMacro)),
+  rates: protectedProcedure.query(() => external(getRates)),
+  stats: protectedProcedure.input(symbol).query(({ input }) => external(async () => priceStats(await fetchAdjustedYear(normalizeSymbol(input))))),
+  news: protectedProcedure.input(symbol).query(({ input }) => external(async () => {
+    const s = normalizeSymbol(input);
+    return fetchNews(s, (await fetchQuote(s)).name);
+  })),
   search: protectedProcedure.input(z.string().trim().min(2).max(80)).query(({ input }) => external(() => searchSymbols(input))),
   quote: protectedProcedure.input(symbol).query(({ input }) => external(() => fetchQuote(normalizeSymbol(input)))),
   history: protectedProcedure

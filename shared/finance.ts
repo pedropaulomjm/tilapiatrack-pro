@@ -42,6 +42,8 @@ export type RiskStats = {
   maxDrawdown: number;
   /** Perda histórica de 1 dia a 95% (fração positiva do patrimônio). */
   var95: number;
+  /** Retorno acumulado (fração) da composição atual e do índice. */
+  curve: Array<{ date: string; portfolio: number; benchmark: number | null }>;
 };
 
 const MIN_OBSERVATIONS = 60;
@@ -98,11 +100,15 @@ export function portfolioRisk(
   let wealth = 1;
   let peak = 1;
   let maxDrawdown = 0;
-  for (const r of rets) {
+  let benchWealth = 1;
+  const curve: RiskStats["curve"] = [{ date: dates[0], portfolio: 0, benchmark: benchmark ? 0 : null }];
+  rets.forEach((r, i) => {
     wealth *= 1 + r;
+    if (benchmark) benchWealth *= 1 + bench[i];
+    curve.push({ date: dates[i + 1], portfolio: wealth - 1, benchmark: benchmark ? benchWealth - 1 : null });
     peak = Math.max(peak, wealth);
     maxDrawdown = Math.max(maxDrawdown, 1 - wealth / peak);
-  }
+  });
   const years = (Date.parse(dates[dates.length - 1]) - Date.parse(dates[0])) / (365.25 * 86_400_000);
   const annualReturn = wealth ** (1 / years) - 1;
   const annualVol = stdev(rets) * Math.sqrt(TRADING_DAYS);
@@ -126,6 +132,7 @@ export function portfolioRisk(
     beta,
     maxDrawdown,
     var95: Math.max(0, -quantile(rets, 0.05)),
+    curve,
   };
 }
 
@@ -230,4 +237,48 @@ export function parseNumber(text: string): number | null {
   const thousands = /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t);
   const n = Number(t.includes(",") || thousands ? t.replace(/\./g, "").replace(",", ".") : t);
   return Number.isFinite(n) ? n : null;
+}
+
+export type PriceStats = {
+  month: number | null;
+  quarter: number | null;
+  ytd: number | null;
+  year: number | null;
+  vol: number | null;
+  drawdown: number | null;
+  high: number | null;
+  low: number | null;
+  /** Posição do último preço entre mínima (0) e máxima (1) do período. */
+  position: number | null;
+};
+
+/** Retornos e risco de um ativo a partir de 1 ano de fechamentos ajustados por proventos. */
+export function priceStats(series: DatedSeries): PriceStats {
+  const last = series.at(-1);
+  if (!last || series.length < 2) {
+    return { month: null, quarter: null, ytd: null, year: null, vol: null, drawdown: null, high: null, low: null, position: null };
+  }
+  const since = (date: string) => {
+    const start = series.filter(p => p.date <= date).at(-1);
+    return start ? last.value / start.value - 1 : null;
+  };
+  const back = (days: number) => new Date(Date.parse(last.date) - days * 86_400_000).toISOString().slice(0, 10);
+  const values = series.map(p => p.value);
+  const rets = values.slice(1).map((v, i) => v / values[i] - 1);
+  const high = Math.max(...values);
+  const low = Math.min(...values);
+  // Cripto tem 365 observações por ano; bolsa, cerca de 252
+  const years = (Date.parse(last.date) - Date.parse(series[0].date)) / (365.25 * 86_400_000);
+  return {
+    month: since(back(30)),
+    quarter: since(back(91)),
+    ytd: since(`${Number(last.date.slice(0, 4)) - 1}-12-31`),
+    // O histórico tem 1 ano: aceita começar alguns dias depois por causa de feriados
+    year: years > 0.97 ? last.value / values[0] - 1 : null,
+    vol: rets.length >= 60 ? stdev(rets) * Math.sqrt(rets.length / years) : null,
+    drawdown: last.value / high - 1,
+    high,
+    low,
+    position: high > low ? (last.value - low) / (high - low) : null,
+  };
 }

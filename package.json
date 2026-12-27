@@ -10,6 +10,9 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",
+    "expo:data": "tsx expo/build-data.ts",
+    "expo:build": "tsx expo/build.ts",
+    "expo:preview": "tsx expo/preview.ts",
     "db:push": "drizzle-kit generate && drizzle-kit migrate"
   },
   "dependencies": {

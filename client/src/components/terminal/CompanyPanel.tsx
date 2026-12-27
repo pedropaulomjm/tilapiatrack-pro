@@ -1,11 +1,15 @@
 import { trpc } from "@/lib/trpc";
 import { Filings } from "./Filings";
 import { PriceChart } from "./PriceChart";
-import { compact, day, Message, Notes, num, Panel, pct, Stat, times } from "./ui";
+import { compact, day, Message, Notes, num, Panel, pct, signed, stamp, Stat, times, tone } from "./ui";
 
 export function CompanyPanel({ symbol, onSelect }: { symbol: string; onSelect: (s: string) => void }) {
   const company = trpc.terminal.company.useQuery(symbol, { retry: false, staleTime: 60_000 });
   const filings = trpc.terminal.companyFilings.useQuery(symbol, { retry: false, staleTime: 30 * 60_000 });
+  const stats = trpc.terminal.stats.useQuery(symbol, { retry: false, staleTime: 30 * 60_000 });
+  // O Yahoo zera o volume do dia em papéis da B3; o histórico diário traz o valor
+  const year = trpc.terminal.history.useQuery({ symbol, range: "1y" }, { retry: false, staleTime: 15 * 60_000 });
+  const news = trpc.terminal.news.useQuery(symbol, { retry: false, staleTime: 10 * 60_000 });
   if (company.isLoading) return <Message>Lendo demonstrações de {symbol}. A primeira consulta do dia leva alguns segundos.</Message>;
   if (company.error) return <Message error>{company.error.message}</Message>;
   const { quote, statements: s, multiples: m, unavailable } = company.data!;
@@ -18,6 +22,19 @@ export function CompanyPanel({ symbol, onSelect }: { symbol: string; onSelect: (
     <div className="grid grid-cols-1 gap-2 xl:grid-cols-12">
       <div className="space-y-2 xl:col-span-7">
         <PriceChart symbol={quote.symbol} quote={quote} />
+        {stats.data && (
+          <Panel title="Desempenho e risco" right={<span className="text-neutral-500">Com proventos, 1 ano, {quote.currency}</span>}>
+            <div className="grid grid-cols-2 gap-1 p-2 sm:grid-cols-4">
+              {([["1 mês", stats.data.month], ["3 meses", stats.data.quarter], ["No ano", stats.data.ytd], ["12 meses", stats.data.year]] as const).map(([l, v]) => (
+                <Stat key={l} label={l} value={signed(v, n => pct(n))} className={tone(v)} />
+              ))}
+              <Stat label="Volatilidade anual" value={pct(stats.data.vol)} />
+              <Stat label="Abaixo da máxima" value={pct(stats.data.drawdown)} />
+              <Stat label="Posição na faixa do ano" value={pct(stats.data.position, 0)} />
+              <Stat label="Volume, última sessão" value={compact(quote.volume ?? year.data?.at(-1)?.v)} />
+            </div>
+          </Panel>
+        )}
         {s && m ? (
           <Panel title="Valor e múltiplos" right={<span className="text-neutral-500">Últimos 12 meses, {s.currency}</span>}>
             <div className="grid grid-cols-2 gap-1 p-2 sm:grid-cols-4">
@@ -69,6 +86,22 @@ export function CompanyPanel({ symbol, onSelect }: { symbol: string; onSelect: (
             )}
           </Panel>
         )}
+        <Panel title="Notícias" right={<span className="text-neutral-500">Yahoo Finance</span>}>
+          {news.isLoading ? <Message>Buscando notícias...</Message>
+          : news.error ? <Message error>{news.error.message}</Message>
+          : !news.data?.length ? <Message>Nenhuma notícia recente. Veja os arquivamentos oficiais abaixo.</Message>
+          : (
+            <ul className="max-h-[300px] overflow-y-auto">
+              {news.data.map(n => (
+                <li key={n.id} className="border-b border-neutral-900 px-3 py-1.5 text-xs">
+                  <a href={n.url} target="_blank" rel="noreferrer" className="hover:text-amber-400">
+                    <span className="mr-2 tabular-nums text-neutral-500">{stamp(n.at)}</span>{n.title} <span className="text-[11px] text-neutral-500">{n.publisher}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
         <Panel title="Arquivamentos da empresa">
           <Filings items={filings.data} loading={filings.isLoading} error={filings.error?.message} onSelect={onSelect} />
         </Panel>

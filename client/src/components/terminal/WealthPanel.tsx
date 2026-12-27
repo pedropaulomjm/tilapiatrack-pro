@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import type { Platform } from "@/lib/platform";
 import { trpc } from "@/lib/trpc";
-import { buttonClass, compact, day, Field, inputClass, Message, Notes, num, NumberField, Panel, pct, price, signed, Stat, stamp, tone } from "./ui";
+import { axis, buttonClass, chartTooltip, compact, day, Field, inputClass, Legend, Message, Notes, num, NumberField, Panel, pct, price, signed, Stat, stamp, tone, usePrivacy } from "./ui";
 
 const CLASSES = { acoes: "Ações", etf_fundo: "ETFs e fundos", renda_fixa: "Renda fixa", caixa: "Caixa", cripto: "Cripto", alternativo: "Alternativos" } as const;
 type AssetClass = keyof typeof CLASSES;
@@ -23,7 +25,18 @@ function Allocation({ title, items, label }: { title: string; items: Array<{ key
   );
 }
 
-export function WealthPanel({ clientId, onClient, onSelect }: { clientId: number | null; onClient: (id: number | null) => void; onSelect: (s: string) => void }) {
+/** Carteira fictícia para demonstração: quantidades e custos inventados, preços de mercado reais. */
+const DEMO: Array<{ symbol: string; assetClass: AssetClass; quantity: number; avgCost: number; manualPrice: number | null; currency?: string }> = [
+  { symbol: "ITUB4", assetClass: "acoes", quantity: 4000, avgCost: 33, manualPrice: null },
+  { symbol: "PETR4", assetClass: "acoes", quantity: 3500, avgCost: 34, manualPrice: null },
+  { symbol: "WEGE3", assetClass: "acoes", quantity: 2000, avgCost: 41, manualPrice: null },
+  { symbol: "SLCE3", assetClass: "acoes", quantity: 5000, avgCost: 17.5, manualPrice: null },
+  { symbol: "IVVB11", assetClass: "etf_fundo", quantity: 400, avgCost: 360, manualPrice: null },
+  { symbol: "AAPL", assetClass: "acoes", quantity: 60, avgCost: 225, manualPrice: null },
+  { symbol: "CDB de exemplo 2028", assetClass: "renda_fixa", quantity: 400, avgCost: 1000, manualPrice: 1085, currency: "BRL" },
+];
+
+export function WealthPanel({ clientId, onClient, onSelect, platform }: { platform?: Platform; clientId: number | null; onClient: (id: number | null) => void; onSelect: (s: string) => void }) {
   const utils = trpc.useUtils();
   const clients = trpc.terminal.clients.list.useQuery(undefined, { retry: false });
   const active = clients.data?.find(c => c.id === clientId) ?? clients.data?.[0];
@@ -45,6 +58,42 @@ export function WealthPanel({ clientId, onClient, onSelect }: { clientId: number
   const [manualPrice, setManualPrice] = useState<number | null>(null);
   const [manualCurrency, setManualCurrency] = useState("BRL");
   const manual = MANUAL.includes(assetClass);
+  const { hide } = usePrivacy();
+  const label = (c: { id: number; name: string }) => hide(c.name, `Cliente ${(clients.data?.findIndex(x => x.id === c.id) ?? 0) + 1}`);
+  const [loadingDemo, setLoadingDemo] = useState(false);
+  const loadDemo = async () => {
+    setLoadingDemo(true);
+    try {
+      const { id } = await create.mutateAsync({ name: "Exemplo (dados fictícios)", baseCurrency: "BRL", riskProfile: "moderado" });
+      for (const p of DEMO) await add.mutateAsync({ clientId: id, ...p });
+    } catch {
+      // A mutação já mostrou o erro
+    } finally {
+      setLoadingDemo(false);
+    }
+  };
+  const download = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([platform!.exportBackup()], { type: "application/json" }));
+    a.download = `terminal-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const restore = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (file && window.confirm("Restaurar o backup substitui todos os clientes e operações deste navegador. Continuar?")) {
+      try {
+        platform!.importBackup(await file.text());
+        onClient(null);
+        await utils.terminal.invalidate();
+        toast.success("Backup restaurado.");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Falha ao ler o arquivo");
+      }
+    }
+    input.value = "";
+  };
 
   const submitPosition = (e: FormEvent) => {
     e.preventDefault();
@@ -64,7 +113,7 @@ export function WealthPanel({ clientId, onClient, onSelect }: { clientId: number
             {clients.data?.map(c => (
               <li key={c.id} className={`flex items-center border-b border-neutral-900 ${c.id === active?.id ? "bg-amber-950/40" : ""}`}>
                 <button onClick={() => onClient(c.id)} className="min-w-0 flex-1 px-3 py-2 text-left text-xs">
-                  <span className="block truncate font-bold">{c.name}</span>
+                  <span className="block truncate font-bold">{label(c)}</span>
                   <span className="text-neutral-500">{c.baseCurrency}, perfil {c.riskProfile}</span>
                 </button>
                 <button
@@ -82,8 +131,20 @@ export function WealthPanel({ clientId, onClient, onSelect }: { clientId: number
               <Field label="Perfil"><select className={inputClass} value={profile} onChange={e => setProfile(e.target.value as typeof profile)}><option value="conservador">Conservador</option><option value="moderado">Moderado</option><option value="arrojado">Arrojado</option></select></Field>
             </div>
             <button className={buttonClass} disabled={create.isPending}>Cadastrar cliente</button>
+            {clients.data?.length === 0 && <button type="button" className="ml-3 text-xs text-neutral-400 underline hover:text-amber-400" disabled={loadingDemo} onClick={() => void loadDemo()}>{loadingDemo ? "Montando..." : "Usar carteira de exemplo"}</button>}
           </form>
         </Panel>
+        {platform && (
+          <Panel title="Backup">
+            <div className="space-y-2 p-3 text-xs">
+              <p className="text-neutral-400">Clientes e operações ficam só neste navegador. Limpar os dados do navegador apaga tudo: guarde uma cópia.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className={buttonClass} onClick={download}>Baixar cópia</button>
+                <label className="cursor-pointer text-neutral-400 underline hover:text-amber-400">Restaurar<input type="file" accept="application/json,.json" className="sr-only" onChange={e => void restore(e)} /></label>
+              </div>
+            </div>
+          </Panel>
+        )}
         {!!r?.rows.length && <Allocation title="Por classe" items={r.byClass} label={k => CLASSES[k as AssetClass]} />}
         {!!r?.rows.length && <Allocation title="Por moeda" items={r.byCurrency} label={k => k} />}
       </div>
@@ -91,7 +152,7 @@ export function WealthPanel({ clientId, onClient, onSelect }: { clientId: number
       <div className="space-y-2 xl:col-span-9">
         {active && (
           <>
-            <Panel title={`Carteira de ${active.name}`} right={<span className="text-neutral-500">Valores em {active.baseCurrency}</span>}>
+            <Panel title={`Carteira: ${label(active)}`} right={<span className="text-neutral-500">Valores em {active.baseCurrency}</span>}>
               {report.isLoading ? <Message>Calculando carteira...</Message>
               : report.error ? <Message error>{report.error.message}</Message>
               : !r?.rows.length ? <Message>Sem posições. Adicione a primeira abaixo.</Message>
@@ -142,6 +203,20 @@ export function WealthPanel({ clientId, onClient, onSelect }: { clientId: number
                   <Stat label="Maior queda" value={pct(-r.risk.maxDrawdown)} />
                   <Stat label={`Perda em 1 dia ruim (VaR 95%)`} value={compact(r.risk.var95 * r.total)} />
                 </div>
+                <Legend items={[{ label: "Carteira", color: "#f59e0b" }, ...(r.risk.curve[0].benchmark === null ? [] : [{ label: r.benchmark, color: "#38bdf8" }])]} />
+                <div className="h-[240px] p-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={r.risk.curve} margin={{ right: 40 }}>
+                      <CartesianGrid vertical={false} stroke="#1f1f1f" />
+                      <XAxis dataKey="date" {...axis} minTickGap={56} tickFormatter={day} />
+                      <YAxis {...axis} width={56} tickFormatter={(v: number) => pct(v, 0)} />
+                      <Tooltip {...chartTooltip} labelFormatter={day} formatter={(v: number, n: string) => [pct(v), n]} />
+                      <Line dataKey="portfolio" name="Carteira" stroke="#f59e0b" strokeWidth={2} dot={false} isAnimationActive={false} />
+                      <Line dataKey="benchmark" name={r.benchmark} stroke="#38bdf8" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="px-3 pb-2 text-[11px] text-neutral-500">Simulação com a composição de hoje, não o histórico real do cliente. Rentabilidade passada não garante resultado futuro.</p>
               </Panel>
             )}
 

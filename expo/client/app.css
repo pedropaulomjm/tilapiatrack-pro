@@ -1,0 +1,3 @@
+@import "@/index.css";
+/* As telas ficam em client/src, fora da raiz desta versão */
+@source "../../client/src";

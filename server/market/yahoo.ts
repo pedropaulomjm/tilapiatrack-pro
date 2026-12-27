@@ -7,7 +7,9 @@ import { UNIVERSE } from "./universe";
  * Para uso comercial, troque este arquivo por um provedor licenciado mantendo as mesmas funções.
  */
 const SOURCE = "Yahoo Finance";
-const BASE = "https://query1.finance.yahoo.com";
+/** No navegador (versão estática) as consultas passam pela rota /api/yahoo, porque o Yahoo não aceita outra origem. */
+const BROWSER = typeof window !== "undefined";
+const BASE = BROWSER ? "/api/yahoo" : "https://query1.finance.yahoo.com";
 const BATCH = 20;
 
 export type Quote = {
@@ -32,7 +34,7 @@ export type Quote = {
   source: string;
 };
 
-export type PricePoint = { t: number; p: number };
+export type PricePoint = { t: number; p: number; v: number | null };
 
 /** Índices que o Yahoo publica sem moeda. */
 const INDEX_CURRENCY: Record<string, string> = { "^STOXX50E": "EUR" };
@@ -86,8 +88,11 @@ export function parseQuote(meta: any, now = Date.now()): Quote | null {
 }
 
 async function fetchBatch(symbols: string[]): Promise<Quote[]> {
-  const url = `${BASE}/v7/finance/spark?symbols=${symbols.map(encodeURIComponent).join(",")}&range=1d&interval=5m`;
-  const json: any = await (await get(url)).json();
+  const url = `${BASE}/v7/finance/spark?symbols=${symbols.map(encodeURIComponent).join(",")}&range=1d&interval=1d`;
+  return parseSpark(await (await get(url)).json());
+}
+
+function parseSpark(json: any): Quote[] {
   const rows: any[] = json?.spark?.result ?? [];
   // Vale o símbolo pedido: o Yahoo às vezes devolve um apelido do mesmo ativo
   return rows.map(r => parseQuote({ ...r.response?.[0]?.meta, symbol: r.symbol, currency: r.response?.[0]?.meta?.currency ?? INDEX_CURRENCY[r.symbol] })).filter((q): q is Quote => q !== null);
@@ -95,6 +100,13 @@ async function fetchBatch(symbols: string[]): Promise<Quote[]> {
 
 export async function fetchQuotes(symbols: string[]): Promise<Quote[]> {
   if (!symbols.length) return [];
+  if (BROWSER) {
+    // Um pedido só: o servidor junta os lotes e devolve uma lista com as respostas originais
+    return track(SOURCE, async () => {
+      const parts = (await (await get(`/api/quotes?symbols=${symbols.map(encodeURIComponent).join(",")}`)).json()) as any[];
+      return parts.flatMap(parseSpark);
+    });
+  }
   const batches: string[][] = [];
   for (let i = 0; i < symbols.length; i += BATCH) batches.push(symbols.slice(i, i + BATCH));
   return track(SOURCE, async () => (await mapLimit(batches, 3, fetchBatch)).flat());
@@ -127,10 +139,12 @@ export async function fetchHistory(symbol: string, range: Range): Promise<PriceP
     const r = await chart(symbol, range, INTERVALS[range]);
     const factor = r.meta.instrumentType === "FUTURE" ? 1 : minorUnit(r.meta.currency).factor;
     const closes: Array<number | null> = r.indicators?.quote?.[0]?.close ?? [];
+    const volumes: unknown[] = r.indicators?.quote?.[0]?.volume ?? [];
     return ((r.timestamp ?? []) as number[])
-      .map((t, i) => ({ t: t * 1000, p: closes[i] }))
-      .filter((x): x is PricePoint => typeof x.p === "number")
-      .map(x => ({ t: x.t, p: x.p * factor }));
+      .flatMap((t, i) => {
+        const p = closes[i];
+        return typeof p === "number" ? [{ t: t * 1000, p: p * factor, v: positive(volumes[i]) }] : [];
+      });
   });
 }
 
@@ -177,6 +191,24 @@ export async function searchSymbols(query: string) {
         }));
     })
   );
+}
+
+export type NewsItem = { id: string; title: string; publisher: string; url: string; at: number };
+
+/** Manchetes citando a empresa. Papéis da B3 costumam ter notícia só pelo nome. */
+export async function fetchNews(symbol: string, name?: string): Promise<NewsItem[]> {
+  const load = (q: string) =>
+    cached(`news:${q}`, 15 * 60_000, () =>
+      track(SOURCE, async () => {
+        const json: any = await (await get(`${BASE}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=0&newsCount=12`)).json();
+        return ((json?.news ?? []) as any[])
+          .filter(n => n.title && /^https:\/\//.test(n.link ?? ""))
+          .map(n => ({ id: n.uuid as string, title: n.title as string, publisher: (n.publisher ?? "") as string, url: n.link as string, at: Number(n.providerPublishTime) * 1000 }))
+          .sort((a, b) => b.at - a.at);
+      })
+    );
+  const direct = await load(symbol);
+  return direct.length || !name ? direct : load(name.replace(/ (PN|ON|\(BDR\))$/, ""));
 }
 
 /** Quantas unidades de `to` valem 1 unidade de `from`. */

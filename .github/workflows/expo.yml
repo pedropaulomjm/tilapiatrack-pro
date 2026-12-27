@@ -1,0 +1,53 @@
+name: Publicar terminal no expo.app
+
+on:
+  push:
+    branches: [main, claude/bloomberg-fable5-enhancement-11pgle]
+  schedule:
+    # Dias úteis: antes da abertura e depois do fechamento da B3
+    - cron: "17 10 * * 1-5"
+    - cron: "43 22 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: expo-app
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Conferir segredo
+        id: token
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Sem o segredo EXPO_TOKEN o site não é publicado. Veja expo/README.md"; fi
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm exec vitest run server/expo-terminal.test.ts server/market-data.test.ts
+      - name: Baixar balanços, fatos relevantes e juros
+        run: pnpm expo:data || (sleep 60 && pnpm expo:data)
+      - run: pnpm expo:build
+      - name: Publicar
+        if: steps.token.outputs.ok == 'true'
+        working-directory: expo
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TERMINAL_ACCESS_CODE: ${{ secrets.TERMINAL_ACCESS_CODE }}
+        run: |
+          # Variáveis do servidor: o eas-cli lê do .env e envia junto com a publicação, fora dos arquivos públicos
+          umask 077
+          printf 'ANTHROPIC_API_KEY=%s\nTERMINAL_ACCESS_CODE=%s\n' "$ANTHROPIC_API_KEY" "$TERMINAL_ACCESS_CODE" > .env
+          npx --yes eas-cli@28.5.0 init --non-interactive --force
+          npx --yes eas-cli@28.5.0 deploy --prod --export-dir dist --non-interactive | tee -a "$GITHUB_STEP_SUMMARY"

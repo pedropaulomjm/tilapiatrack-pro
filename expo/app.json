@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Terminal de Mercado",
+    "slug": "terminal-de-mercado",
+    "version": "1.0.0",
+    "sdkVersion": "58.0.0",
+    "platforms": ["web"]
+  }
+}

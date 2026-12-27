@@ -31,11 +31,11 @@ export async function track<T>(source: string, fn: () => Promise<T>): Promise<T>
 
 export async function get(url: string, opts: { userAgent?: string; timeoutMs?: number } = {}): Promise<Response> {
   const res = await fetch(url, {
-    headers: { "User-Agent": opts.userAgent ?? "Mozilla/5.0 (compatible; MarketTerminal/1.0)" },
+    headers: typeof window === "undefined" ? { "User-Agent": opts.userAgent ?? "Mozilla/5.0 (compatible; MarketTerminal/1.0)" } : undefined,
     signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
   });
-  if (res.status === 404) throw new NotFoundError(`Não encontrado: ${new URL(url).pathname}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status} de ${new URL(url).host}`);
+  if (res.status === 404) throw new NotFoundError(`Não encontrado: ${url.split("?")[0]}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} de ${url.split("?")[0]}`);
   return res;
 }
 

@@ -3,7 +3,7 @@ import type { MarketSnapshot, Quote } from "../../../../server/marketData";
 import { trpc } from "@/lib/trpc";
 import { Filings } from "./Filings";
 import { PriceChart } from "./PriceChart";
-import { compact, day, inputClass, Message, num, Panel, price, signed, stamp, tone } from "./ui";
+import { day, inputClass, Message, num, Panel, price, RangeBar, signed, stamp, tone } from "./ui";
 
 export function MarketPanel({ quotes, sources, symbol, onSelect, onOpenCompany, flashes }: {
   quotes: Quote[];
@@ -59,7 +59,7 @@ export function MarketPanel({ quotes, sources, symbol, onSelect, onOpenCompany, 
                   <th className="px-3 py-1.5 text-left font-normal">Ativo</th>
                   <th className="px-2 font-normal">Último</th>
                   <th className="px-2 font-normal">Dia</th>
-                  <th className="hidden px-2 font-normal md:table-cell">Volume</th>
+                  <th className="hidden px-2 font-normal md:table-cell">Faixa do dia</th>
                   <th className="px-2 font-normal">Negócio</th>
                 </tr>
               </thead>
@@ -73,16 +73,14 @@ export function MarketPanel({ quotes, sources, symbol, onSelect, onOpenCompany, 
                       onDoubleClick={() => onOpenCompany(q.symbol)}
                       className={`cursor-pointer border-b border-neutral-900 text-right tabular-nums hover:bg-neutral-900 ${q.symbol === symbol ? "bg-amber-950/40" : ""}`}
                     >
-                      <td className="max-w-0 px-3 py-1.5 text-left" style={{ width: "42%" }}>
-                        <button className="block w-full truncate text-left font-bold text-neutral-100">{q.symbol}</button>
-                        <span className="block truncate text-[11px] text-neutral-500">{q.name}</span>
+                      <td className="max-w-0 px-3 py-0.5 text-left" style={{ width: "46%" }}>
+                        <button className="block w-full truncate text-left" title={q.name}><b className="text-amber-200">{q.symbol.replace(/\.SA$/, "")}</b> <span className="text-[11px] text-neutral-500">{q.name}</span></button>
                       </td>
-                      <td className="px-2">
+                      <td className="whitespace-nowrap px-2" title={q.currency}>
                         <span key={`${q.price}${q.asOf}`} className={flashes[q.symbol] ? `flash-${flashes[q.symbol]}` : ""}>{price(q.price)}</span>
-                        <span className="block text-[10px] text-neutral-600">{q.currency}</span>
                       </td>
                       <td className={`px-2 ${tone(q.changePct)}`}>{signed(q.changePct, n => `${num(n)}%`)}</td>
-                      <td className="hidden whitespace-nowrap px-2 text-neutral-500 md:table-cell">{compact(q.volume)}</td>
+                      <td className="hidden w-20 px-2 md:table-cell"><RangeBar low={q.low} high={q.high} value={q.price} label="Dia" /></td>
                       <td className={`px-2 ${q.marketOpen ? "text-emerald-400" : "text-neutral-500"}`} title={q.marketOpen ? "Em negociação" : "Mercado fechado"}>{stamp(q.asOf)}</td>
                     </tr>
                   ))}
@@ -94,6 +92,7 @@ export function MarketPanel({ quotes, sources, symbol, onSelect, onOpenCompany, 
           </div>
         </Panel>
         <div className="space-y-2 xl:col-span-7">
+          <Movers quotes={quotes} onSelect={onSelect} />
           <PriceChart symbol={symbol} quote={known ?? extra.data} />
           {extra.error && <Message error>{extra.error.message}</Message>}
           <Panel title="Fatos relevantes e arquivamentos">
@@ -101,6 +100,34 @@ export function MarketPanel({ quotes, sources, symbol, onSelect, onOpenCompany, 
           </Panel>
         </div>
       </div>
+    </div>
+  );
+}
+
+const STOCKS = ["Ações B3", "Agro e proteína", "Aquicultura", "Ações EUA"];
+
+function Movers({ quotes, onSelect }: { quotes: Quote[]; onSelect: (s: string) => void }) {
+  const stocks = quotes.filter(q => STOCKS.includes(q.group) && q.changePct !== null).sort((a, b) => b.changePct! - a.changePct!);
+  const lists = [["Maiores altas", stocks.filter(q => q.changePct! > 0).slice(0, 5)], ["Maiores quedas", stocks.filter(q => q.changePct! < 0).slice(-5).reverse()]] as const;
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {lists.map(([title, rows]) => (
+        <Panel key={title} title={title} right={<span className="text-neutral-500">Última sessão</span>}>
+          <ul className="py-1 text-xs tabular-nums">
+            {rows.map(q => (
+              <li key={q.symbol}>
+                <button onClick={() => onSelect(q.symbol)} className="grid w-full grid-cols-[4.5rem_1fr_auto_4rem] gap-2 px-3 py-0.5 text-left hover:bg-neutral-900">
+                  <b className="text-amber-200">{q.symbol.replace(/\.SA$/, "")}</b>
+                  <span className="truncate text-neutral-500">{q.name}</span>
+                  <span>{price(q.price)}</span>
+                  <span className={`text-right ${tone(q.changePct)}`}>{signed(q.changePct, n => `${num(n)}%`)}</span>
+                </button>
+              </li>
+            ))}
+            {!rows.length && <li className="px-3 py-1 text-neutral-500">Nenhuma</li>}
+          </ul>
+        </Panel>
+      ))}
     </div>
   );
 }

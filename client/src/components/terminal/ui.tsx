@@ -1,8 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { parseNumber } from "@shared/finance";
 
 export const LOCALE = "pt-BR";
 const DASH = "—";
+
+/** Modo apresentação: troca nomes de clientes e operações por rótulos neutros na tela. */
+export const PrivacyContext = createContext(false);
+export function usePrivacy() {
+  const on = useContext(PrivacyContext);
+  return { on, hide: (real: string, label: string) => (on ? label : real) };
+}
 
 export function num(v: number | null | undefined, digits = 2): string {
   return v == null || !Number.isFinite(v)
@@ -33,7 +40,7 @@ export const tone = (v: number | null | undefined) => (!v ? "text-neutral-400" :
 export function Panel({ title, right, children, className = "" }: { title: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`min-w-0 border border-neutral-800 bg-neutral-950 ${className}`}>
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 px-3 py-1.5 text-xs">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-600/30 bg-neutral-900 px-3 py-1 text-xs">
         <h2 className="font-bold uppercase text-amber-500">{title}</h2>
         {right}
       </header>
@@ -120,3 +127,30 @@ export const Notes = ({ items }: { items: string[] }) =>
       {items.map(n => <li key={n}>Atenção: {n}</li>)}
     </ul>
   ) : null;
+
+/** Posição do preço entre a mínima e a máxima. */
+export function RangeBar({ low, high, value, label }: { low: number | null; high: number | null; value: number; label: string }) {
+  if (low === null || high === null || high <= low) return null;
+  const x = Math.max(0, Math.min(1, (value - low) / (high - low))) * 100;
+  return (
+    <div className="relative h-1 w-full min-w-10 bg-neutral-800" role="img" aria-label={`${label}: ${num(x, 0)}% entre mínima e máxima`} title={high === 1 && low === 0 ? label : `${label}: ${price(low)} a ${price(high)}`}>
+      <span className="absolute -top-0.5 h-2 w-0.5 bg-amber-400" style={{ left: `calc(${x}% - 1px)` }} />
+    </div>
+  );
+}
+
+export const chartTooltip = {
+  contentStyle: { background: "#0a0a0a", border: "1px solid #404040", fontSize: 12 },
+  labelStyle: { color: "#a3a3a3" },
+} as const;
+export const axis = { stroke: "#404040", tick: { fontSize: 11, fill: "#a3a3a3" } } as const;
+
+export const Legend = ({ items }: { items: Array<{ label: string; color: string; dash?: boolean }> }) => (
+  <ul className="flex flex-wrap gap-x-4 gap-y-1 px-3 pt-2 text-[11px] text-neutral-300">
+    {items.map(i => (
+      <li key={i.label} className="flex items-center gap-1.5">
+        <span className="w-4 border-t-2" style={{ borderColor: i.color, borderStyle: i.dash ? "dashed" : "solid" }} />{i.label}
+      </li>
+    ))}
+  </ul>
+);
