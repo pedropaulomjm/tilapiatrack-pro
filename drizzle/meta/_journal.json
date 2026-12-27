@@ -43,6 +43,13 @@
       "when": 1769237093740,
       "tag": "0005_special_gwen_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1798409044286,
+      "tag": "0006_wealth_terminal",
+      "breakpoints": true
     }
   ]
 }

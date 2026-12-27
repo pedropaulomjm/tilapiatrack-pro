@@ -467,3 +467,60 @@ export const tankSpecies = mysqlTable("tank_species", {
 
 export type TankSpecies = typeof tankSpecies.$inferSelect;
 export type InsertTankSpecies = typeof tankSpecies.$inferInsert;
+
+/**
+ * Terminal: clientes de gestão patrimonial
+ */
+export const wealthClients = mysqlTable("wealth_clients", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  name: varchar("name", { length: 255 }).notNull(),
+  baseCurrency: varchar("baseCurrency", { length: 3 }).default("BRL").notNull(),
+  riskProfile: mysqlEnum("riskProfile", ["conservador", "moderado", "arrojado"]).default("moderado").notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type WealthClient = typeof wealthClients.$inferSelect;
+
+/**
+ * Posições dos clientes. Com manualPrice (caixa, renda fixa, participações fechadas)
+ * o ativo não é cotado em bolsa e vale o preço informado.
+ */
+export const wealthPositions = mysqlTable("wealth_positions", {
+  id: int("id").autoincrement().primaryKey(),
+  clientId: int("clientId").notNull(),
+  symbol: varchar("symbol", { length: 64 }).notNull(),
+  assetClass: mysqlEnum("assetClass", ["acoes", "etf_fundo", "renda_fixa", "caixa", "cripto", "alternativo"]).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  quantity: decimal("quantity", { precision: 24, scale: 8 }).notNull(),
+  avgCost: decimal("avgCost", { precision: 24, scale: 8 }).notNull(),
+  manualPrice: decimal("manualPrice", { precision: 24, scale: 8 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type WealthPosition = typeof wealthPositions.$inferSelect;
+
+/**
+ * Terminal: pipeline de operações de M&A
+ */
+export const maDeals = mysqlTable("ma_deals", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  name: varchar("name", { length: 255 }).notNull(),
+  target: varchar("target", { length: 255 }).notNull(),
+  counterparty: varchar("counterparty", { length: 255 }),
+  side: mysqlEnum("side", ["venda", "compra"]).notNull(),
+  stage: mysqlEnum("stage", ["prospeccao", "mandato", "marketing", "loi", "diligencia", "spa", "fechado", "perdido"]).default("prospeccao").notNull(),
+  currency: varchar("currency", { length: 3 }).default("BRL").notNull(),
+  enterpriseValue: decimal("enterpriseValue", { precision: 20, scale: 2 }),
+  feePct: decimal("feePct", { precision: 6, scale: 3 }),
+  probability: int("probability").default(10).notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type MaDeal = typeof maDeals.$inferSelect;

@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch } from "wouter";
+import { Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
@@ -28,7 +28,12 @@ import SupplierComparison from "./pages/SupplierComparison";
 import ModulesPage from "./pages/ModulesPage";
 
 function Router() {
+  const [location] = useLocation();
+  // O terminal ocupa a tela inteira, sem menu lateral nem avisos do manejo
+  if (location === "/terminal") return <Terminal />;
   return (
+    <>
+    <NotificationCenter />
     <MainLayout>
       <Switch>
         <Route path={"/"} component={Dashboard} />
@@ -42,7 +47,6 @@ function Router() {
         <Route path={"/feeding"} component={FeedingControl} />
         <Route path={"/stock"} component={StockManagement} />
         <Route path={"/financial"} component={FinancialDashboard} />
-        <Route path={"/terminal"} component={Terminal} />
         <Route path={"/home"} component={HomeDashboard} />
         <Route path={"/suppliers"} component={SupplierComparison} />
         <Route path={"/audit"} component={AuditLog} />
@@ -57,6 +61,7 @@ function Router() {
         <Route component={NotFound} />
       </Switch>
     </MainLayout>
+    </>
   );
 }
 
@@ -66,7 +71,6 @@ function App() {
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
           <Toaster />
-          <NotificationCenter />
           <Router />
         </TooltipProvider>
       </ThemeProvider>
